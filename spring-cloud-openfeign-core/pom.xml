@@ -261,6 +261,7 @@
 						</goals>
 						<configuration>
 							<outputTimestamp>${project.build.outputTimestamp}</outputTimestamp>
+							<overwriteExistingFiles>true</overwriteExistingFiles>
 							<module>
 								<moduleInfoFile>${project.basedir}/src/main/moditect/module-info.java</moduleInfoFile>
 							</module>
