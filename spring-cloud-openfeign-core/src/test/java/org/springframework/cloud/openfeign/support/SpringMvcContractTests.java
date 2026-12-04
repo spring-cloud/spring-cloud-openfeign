@@ -846,6 +846,25 @@ class SpringMvcContractTests {
 	}
 
 	@Test
+	void testProcessQueryMapObjectMoreThanOnce() throws Exception {
+		Method method = TestTemplate_QueryMap.class.getDeclaredMethod("queryMapObjectMoreThanOnce", TestObject.class,
+				TestObject.class);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(() -> contract.parseAndValidateMetadata(method.getDeclaringClass(), method))
+			.withMessageContaining("Query map can only be present once")
+			.withMessageContaining("queryMapObjectMoreThanOnce");
+	}
+
+	@Test
+	void testProcessQueryMapObjectAfterMapParam() throws Exception {
+		Method method = TestTemplate_QueryMap.class.getDeclaredMethod("queryMapAfterMapParam", MultiValueMap.class,
+				TestObject.class);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(() -> contract.parseAndValidateMetadata(method.getDeclaringClass(), method))
+			.withMessageContaining("Query map can only be present once");
+	}
+
+	@Test
 	void testMatrixVariable_MapParam() throws Exception {
 		Method method = TestTemplate_MatrixVariable.class.getDeclaredMethod("matrixVariable", Map.class);
 		MethodMetadata data = contract.parseAndValidateMetadata(method.getDeclaringClass(), method);
@@ -1297,6 +1316,13 @@ class SpringMvcContractTests {
 
 		@GetMapping("/queryMapObject")
 		String queryMapObject(@SpringQueryMap TestObject queryMap, @RequestParam(name = "aParam") String aParam);
+
+		@GetMapping("/queryMapObjectMoreThanOnce")
+		String queryMapObjectMoreThanOnce(@SpringQueryMap TestObject queryMap1, @SpringQueryMap TestObject queryMap2);
+
+		@GetMapping("/queryMapAfterMapParam")
+		String queryMapAfterMapParam(@RequestParam MultiValueMap<String, String> queryMap,
+				@SpringQueryMap TestObject queryMapObject);
 
 	}
 
