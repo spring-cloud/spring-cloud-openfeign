@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -54,8 +55,7 @@ import org.springframework.beans.factory.FactoryBean;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.cloud.openfeign.clientconfig.FeignClientConfigurer;
-import org.springframework.cloud.openfeign.loadbalancer.FeignBlockingLoadBalancerClient;
-import org.springframework.cloud.openfeign.loadbalancer.RetryableFeignBlockingLoadBalancerClient;
+import org.springframework.cloud.openfeign.loadbalancer.FeignLoadBalancerClient;
 import org.springframework.cloud.openfeign.support.NestedQueryMapCapability;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
@@ -508,15 +508,15 @@ public class FeignClientFactoryBean
 		Client client = getOptional(feignClientFactory, Client.class);
 		if (client != null) {
 			warnIfAlreadyResolved();
-			if (client instanceof FeignBlockingLoadBalancerClient) {
+			Set<Client> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+			while (client instanceof FeignLoadBalancerClient loadBalancerClient && visited.add(client)) {
 				// not load balancing because we have a url,
 				// but Spring Cloud LoadBalancer is on the classpath, so unwrap
-				client = ((FeignBlockingLoadBalancerClient) client).getDelegate();
-			}
-			if (client instanceof RetryableFeignBlockingLoadBalancerClient) {
-				// not load balancing because we have a url,
-				// but Spring Cloud LoadBalancer is on the classpath, so unwrap
-				client = ((RetryableFeignBlockingLoadBalancerClient) client).getDelegate();
+				Client delegate = loadBalancerClient.getDelegate();
+				if (delegate == null) {
+					break;
+				}
+				client = delegate;
 			}
 			builder.client(client);
 		}

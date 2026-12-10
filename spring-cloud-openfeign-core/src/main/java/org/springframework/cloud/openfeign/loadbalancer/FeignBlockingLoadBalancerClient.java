@@ -35,7 +35,6 @@ import org.springframework.cloud.client.loadbalancer.DefaultResponse;
 import org.springframework.cloud.client.loadbalancer.LoadBalancerClient;
 import org.springframework.cloud.client.loadbalancer.LoadBalancerLifecycle;
 import org.springframework.cloud.client.loadbalancer.LoadBalancerLifecycleValidator;
-import org.springframework.cloud.client.loadbalancer.LoadBalancerProperties;
 import org.springframework.cloud.client.loadbalancer.RequestDataContext;
 import org.springframework.cloud.client.loadbalancer.ResponseData;
 import org.springframework.cloud.loadbalancer.support.LoadBalancerClientFactory;
@@ -43,7 +42,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.util.Assert;
 
 import static org.springframework.cloud.openfeign.loadbalancer.LoadBalancerUtils.buildRequestData;
-import static org.springframework.cloud.openfeign.loadbalancer.LoadBalancerUtils.executeWithLoadBalancerLifecycleProcessing;
 
 /**
  * A {@link Client} implementation that uses {@link LoadBalancerClient} to select a
@@ -54,25 +52,14 @@ import static org.springframework.cloud.openfeign.loadbalancer.LoadBalancerUtils
  * @since 2.2.0
  */
 @SuppressWarnings({ "unchecked", "rawtypes" })
-public class FeignBlockingLoadBalancerClient implements Client {
+public class FeignBlockingLoadBalancerClient extends AbstractLoadBalancerClient<RequestDataContext> {
 
 	private static final Log LOG = LogFactory.getLog(FeignBlockingLoadBalancerClient.class);
-
-	private final Client delegate;
-
-	private final LoadBalancerClient loadBalancerClient;
-
-	private final LoadBalancerClientFactory loadBalancerClientFactory;
-
-	private final List<LoadBalancerFeignRequestTransformer> transformers;
 
 	public FeignBlockingLoadBalancerClient(Client delegate, LoadBalancerClient loadBalancerClient,
 			LoadBalancerClientFactory loadBalancerClientFactory,
 			List<LoadBalancerFeignRequestTransformer> transformers) {
-		this.delegate = delegate;
-		this.loadBalancerClient = loadBalancerClient;
-		this.loadBalancerClientFactory = loadBalancerClientFactory;
-		this.transformers = transformers;
+		super(delegate, loadBalancerClient, loadBalancerClientFactory, transformers);
 	}
 
 	@Override
@@ -107,35 +94,8 @@ public class FeignBlockingLoadBalancerClient implements Client {
 		}
 		String reconstructedUrl = loadBalancerClient.reconstructURI(instance, originalUri).toString();
 		Request newRequest = buildRequest(request, reconstructedUrl, instance);
-		return executeWithLoadBalancerLifecycleProcessing(delegate, options, newRequest, lbRequest, lbResponse,
-				supportedLifecycleProcessors);
-	}
-
-	protected Request buildRequest(Request request, String reconstructedUrl) {
-		return Request.create(request.httpMethod(), reconstructedUrl, request.headers(), request.body(),
-				request.charset(), request.requestTemplate());
-	}
-
-	protected Request buildRequest(Request request, String reconstructedUrl, ServiceInstance instance) {
-		Request newRequest = buildRequest(request, reconstructedUrl);
-		if (transformers != null) {
-			for (LoadBalancerFeignRequestTransformer transformer : transformers) {
-				newRequest = transformer.transformRequest(newRequest, instance);
-			}
-		}
-		return newRequest;
-	}
-
-	// Visible for Sleuth instrumentation
-	public Client getDelegate() {
-		return delegate;
-	}
-
-	private String getHint(String serviceId) {
-		LoadBalancerProperties properties = loadBalancerClientFactory.getProperties(serviceId);
-		String defaultHint = properties.getHint().getOrDefault("default", "default");
-		String hintPropertyValue = properties.getHint().get(serviceId);
-		return hintPropertyValue != null ? hintPropertyValue : defaultHint;
+		return executeWithLoadBalancerLifecycleProcessing(options, newRequest, lbRequest, lbResponse,
+				supportedLifecycleProcessors, true);
 	}
 
 }

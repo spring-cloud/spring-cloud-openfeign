@@ -71,28 +71,17 @@ import static org.springframework.cloud.openfeign.loadbalancer.LoadBalancerUtils
  * @since 2.2.6
  */
 @SuppressWarnings({ "rawtypes", "unchecked" })
-public class RetryableFeignBlockingLoadBalancerClient implements Client {
+public class RetryableFeignBlockingLoadBalancerClient extends AbstractLoadBalancerClient<RetryableRequestContext> {
 
 	private static final Log LOG = LogFactory.getLog(RetryableFeignBlockingLoadBalancerClient.class);
 
-	private final Client delegate;
-
-	private final LoadBalancerClient loadBalancerClient;
-
 	private final LoadBalancedRetryFactory loadBalancedRetryFactory;
-
-	private final LoadBalancerClientFactory loadBalancerClientFactory;
-
-	private final List<LoadBalancerFeignRequestTransformer> transformers;
 
 	public RetryableFeignBlockingLoadBalancerClient(Client delegate, LoadBalancerClient loadBalancerClient,
 			LoadBalancedRetryFactory loadBalancedRetryFactory, LoadBalancerClientFactory loadBalancerClientFactory,
 			List<LoadBalancerFeignRequestTransformer> transformers) {
-		this.delegate = delegate;
-		this.loadBalancerClient = loadBalancerClient;
+		super(delegate, loadBalancerClient, loadBalancerClientFactory, transformers);
 		this.loadBalancedRetryFactory = loadBalancedRetryFactory;
-		this.loadBalancerClientFactory = loadBalancerClientFactory;
-		this.transformers = transformers;
 	}
 
 	@Override
@@ -154,9 +143,8 @@ public class RetryableFeignBlockingLoadBalancerClient implements Client {
 			org.springframework.cloud.client.loadbalancer.Response<ServiceInstance> lbResponse = new DefaultResponse(
 					retrievedServiceInstance);
 			LoadBalancerProperties loadBalancerProperties = loadBalancerClientFactory.getProperties(serviceId);
-			Response response = LoadBalancerUtils.executeWithLoadBalancerLifecycleProcessing(delegate, options,
-					feignRequest, lbRequest, lbResponse, supportedLifecycleProcessors,
-					retrievedServiceInstance != null);
+			Response response = executeWithLoadBalancerLifecycleProcessing(options, feignRequest, lbRequest, lbResponse,
+					supportedLifecycleProcessors, retrievedServiceInstance != null);
 			int responseStatus = response.status();
 			if (retryPolicy != null && retryPolicy.retryableStatusCode(responseStatus)) {
 				if (LOG.isDebugEnabled()) {
@@ -187,21 +175,6 @@ public class RetryableFeignBlockingLoadBalancerClient implements Client {
 		return serviceInstance;
 	}
 
-	protected Request buildRequest(Request request, String reconstructedUrl) {
-		return Request.create(request.httpMethod(), reconstructedUrl, request.headers(), request.body(),
-				request.charset(), request.requestTemplate());
-	}
-
-	protected Request buildRequest(Request request, String reconstructedUrl, ServiceInstance instance) {
-		Request newRequest = buildRequest(request, reconstructedUrl);
-		if (transformers != null) {
-			for (LoadBalancerFeignRequestTransformer transformer : transformers) {
-				newRequest = transformer.transformRequest(newRequest, instance);
-			}
-		}
-		return newRequest;
-	}
-
 	private RetryTemplate buildRetryTemplate(String serviceId, Request request, LoadBalancedRetryPolicy retryPolicy) {
 		RetryTemplate retryTemplate = new RetryTemplate();
 		BackOffPolicy backOffPolicy = this.loadBalancedRetryFactory.createBackOffPolicy(serviceId);
@@ -216,11 +189,6 @@ public class RetryableFeignBlockingLoadBalancerClient implements Client {
 						? new NeverRetryPolicy() : new InterceptorRetryPolicy(toHttpRequest(request), retryPolicy,
 								loadBalancerClient, serviceId));
 		return retryTemplate;
-	}
-
-	// Visible for Sleuth instrumentation
-	public Client getDelegate() {
-		return delegate;
 	}
 
 	private HttpRequest toHttpRequest(Request request) {
@@ -253,13 +221,6 @@ public class RetryableFeignBlockingLoadBalancerClient implements Client {
 				return httpHeaders;
 			}
 		};
-	}
-
-	private String getHint(String serviceId) {
-		LoadBalancerProperties properties = loadBalancerClientFactory.getProperties(serviceId);
-		String defaultHint = properties.getHint().getOrDefault("default", "default");
-		String hintPropertyValue = properties.getHint().get(serviceId);
-		return hintPropertyValue != null ? hintPropertyValue : defaultHint;
 	}
 
 }
