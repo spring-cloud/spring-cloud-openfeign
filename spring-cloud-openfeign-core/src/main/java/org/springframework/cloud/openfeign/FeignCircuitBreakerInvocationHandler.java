@@ -27,10 +27,13 @@ import java.util.function.Supplier;
 
 import feign.InvocationHandlerFactory;
 import feign.Target;
+import io.micrometer.context.ContextSnapshot;
+import io.micrometer.context.ContextSnapshotFactory;
 
 import org.springframework.cloud.client.circuitbreaker.CircuitBreaker;
 import org.springframework.cloud.client.circuitbreaker.CircuitBreakerFactory;
 import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
+import org.springframework.util.ClassUtils;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 
@@ -45,6 +48,10 @@ import static feign.Util.checkNotNull;
  * @author Vicasong
  */
 class FeignCircuitBreakerInvocationHandler implements InvocationHandler {
+
+	private static final boolean CONTEXT_PROPAGATION_PRESENT = ClassUtils.isPresent(
+			"io.micrometer.context.ContextSnapshotFactory",
+			FeignCircuitBreakerInvocationHandler.class.getClassLoader());
 
 	private final CircuitBreakerFactory factory;
 
@@ -132,12 +139,18 @@ class FeignCircuitBreakerInvocationHandler implements InvocationHandler {
 
 	private Supplier<Object> asSupplier(final Method method, final Object[] args) {
 		final RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
+		final Supplier<Runnable> threadLocalsRestorer = CONTEXT_PROPAGATION_PRESENT
+				? ContextPropagationHelper.captureThreadLocals() : null;
 		final Thread caller = Thread.currentThread();
 		return () -> {
 			boolean isAsync = caller != Thread.currentThread();
+			Runnable resetThreadLocals = null;
 			try {
 				if (isAsync) {
 					RequestContextHolder.setRequestAttributes(requestAttributes);
+					if (threadLocalsRestorer != null) {
+						resetThreadLocals = threadLocalsRestorer.get();
+					}
 				}
 				return dispatch.get(method).invoke(args);
 			}
@@ -149,6 +162,9 @@ class FeignCircuitBreakerInvocationHandler implements InvocationHandler {
 			}
 			finally {
 				if (isAsync) {
+					if (resetThreadLocals != null) {
+						resetThreadLocals.run();
+					}
 					RequestContextHolder.resetRequestAttributes();
 				}
 			}
@@ -189,6 +205,31 @@ class FeignCircuitBreakerInvocationHandler implements InvocationHandler {
 	@Override
 	public String toString() {
 		return this.target.toString();
+	}
+
+	/**
+	 * Propagates the {@link ThreadLocal} values that have a registered
+	 * {@code ThreadLocalAccessor} to the thread the circuit breaker runs the call on. A
+	 * separate class, so that the handler loads without context-propagation on the
+	 * classpath.
+	 */
+	private static final class ContextPropagationHelper {
+
+		private static final ContextSnapshotFactory SNAPSHOT_FACTORY = ContextSnapshotFactory.builder().build();
+
+		/**
+		 * Captures the {@link ThreadLocal} values of the calling thread.
+		 * @return a supplier that sets the captured values on the current thread and
+		 * returns the action that restores the thread's previous values
+		 */
+		static Supplier<Runnable> captureThreadLocals() {
+			ContextSnapshot snapshot = SNAPSHOT_FACTORY.captureAll();
+			return () -> {
+				ContextSnapshot.Scope scope = snapshot.setThreadLocals();
+				return scope::close;
+			};
+		}
+
 	}
 
 }

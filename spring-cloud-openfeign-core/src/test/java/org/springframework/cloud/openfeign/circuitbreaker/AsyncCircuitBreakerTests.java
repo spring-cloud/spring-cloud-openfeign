@@ -25,7 +25,10 @@ import java.util.concurrent.Future;
 import java.util.function.Function;
 
 import feign.RequestInterceptor;
+import io.micrometer.context.ContextRegistry;
 import jakarta.servlet.http.HttpServletRequest;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -70,12 +73,37 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class AsyncCircuitBreakerTests {
 
+	static final String TENANT_HEADER = "X-Tenant";
+
+	static final ThreadLocal<String> TENANT = new ThreadLocal<>();
+
 	@Autowired
 	MockMvc mvc;
 
 	@Autowired
 	@Qualifier("asyncWorker")
 	ExecutorService asyncCircuitBreakerExecutor;
+
+	@BeforeAll
+	static void registerTenantAccessor() {
+		ContextRegistry.getInstance().registerThreadLocalAccessor("tenant", TENANT::get, TENANT::set, TENANT::remove);
+	}
+
+	@AfterAll
+	static void removeTenantAccessor() {
+		ContextRegistry.getInstance().removeThreadLocalAccessor("tenant");
+	}
+
+	@Test
+	void shouldPropagateRegisteredThreadLocalAndCleanItAfterReturn() throws Exception {
+		String tenant = UUID.randomUUID().toString();
+		mvc.perform(get("/tenant/" + tenant + "/proxy"))
+			.andDo(print())
+			.andExpect(status().isOk())
+			.andExpect(content().string(tenant));
+		Future<String> future = asyncCircuitBreakerExecutor.submit(TENANT::get);
+		assertThat(future.get()).as("the ThreadLocal has been cleared").isNull();
+	}
 
 	@Test
 	void shouldWorkNormally() throws Exception {
@@ -148,6 +176,16 @@ class AsyncCircuitBreakerTests {
 		}
 
 		@Bean
+		RequestInterceptor tenantRequestInterceptor() {
+			return template -> {
+				String tenant = TENANT.get();
+				if (tenant != null) {
+					template.header(TENANT_HEADER, tenant);
+				}
+			};
+		}
+
+		@Bean
 		RequestInterceptor proxyHeaderRequestInterceptor() {
 			return template -> {
 				ServletRequestAttributes requestAttributes = (ServletRequestAttributes) RequestContextHolder
@@ -191,6 +229,17 @@ class AsyncCircuitBreakerTests {
 		@GetMapping("/headers/{headerName}/proxy")
 		String headerProxy(@PathVariable String headerName) {
 			return testClient.getObject().header(headerName);
+		}
+
+		@GetMapping("/tenant/{tenant}/proxy")
+		String tenantProxy(@PathVariable String tenant) {
+			TENANT.set(tenant);
+			try {
+				return testClient.getObject().header(TENANT_HEADER);
+			}
+			finally {
+				TENANT.remove();
+			}
 		}
 
 	}
