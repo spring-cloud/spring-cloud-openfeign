@@ -863,6 +863,10 @@ public interface DemoTemplate {
 
 If you need more control over the generated query parameter map, you can implement a custom `QueryMapEncoder` bean.
 
+A method can declare only one `@SpringQueryMap` parameter.
+Declaring a second one fails at startup with an `IllegalStateException` that names the method, because only the first query map could be applied and the remaining parameters would otherwise be dropped silently.
+Combine the properties into a single parameter object, or pass the remaining values as explicit `@RequestParam` parameters.
+
 [[feign-querymap-nested-objects]]
 ==== Nested objects
 
