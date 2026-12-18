@@ -24,6 +24,8 @@ import feign.MethodMetadata;
 import org.springframework.cloud.openfeign.AnnotatedParameterProcessor;
 import org.springframework.cloud.openfeign.SpringQueryMap;
 
+import static feign.Util.checkState;
+
 /**
  * {@link SpringQueryMap} parameter processor.
  *
@@ -44,9 +46,12 @@ public class QueryMapParameterProcessor implements AnnotatedParameterProcessor {
 	public boolean processArgument(AnnotatedParameterContext context, Annotation annotation, Method method) {
 		int paramIndex = context.getParameterIndex();
 		MethodMetadata metadata = context.getMethodMetadata();
-		if (metadata.queryMapIndex() == null) {
-			metadata.queryMapIndex(paramIndex);
-		}
+		checkState(metadata.queryMapIndex() == null,
+				"Query map can only be present once. Method %s declares more than one @SpringQueryMap parameter "
+						+ "(index %s and %s). Combine them into a single @SpringQueryMap parameter or pass the "
+						+ "remaining properties as explicit @RequestParam.",
+				method, metadata.queryMapIndex(), paramIndex);
+		metadata.queryMapIndex(paramIndex);
 		return true;
 	}
 
