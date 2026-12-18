@@ -469,6 +469,25 @@ public class FooConfiguration {
 
 To enable Spring Cloud CircuitBreaker group set the `spring.cloud.openfeign.circuitbreaker.group.enabled` property to `true` (by default `false`).
 
+[[spring-cloud-feign-circuitbreaker-thread-bound-state]]
+=== Propagating Thread-Bound State to Feign Calls
+
+A circuit breaker can run the Feign call on a different thread than the one that made the call, for example when the Resilience4J `TimeLimiter` is enabled.
+Spring Cloud OpenFeign makes the `RequestContextHolder` attributes of the calling thread available on that thread, so a `RequestInterceptor` can read the current request.
+Other `ThreadLocal` values (for example a tenant or user context) are not copied, and a `RequestInterceptor` that reads them sees nothing.
+
+Spring Cloud OpenFeign uses the generic Spring Cloud CircuitBreaker API, so how the call is executed is configured on the circuit breaker implementation.
+With Spring Cloud CircuitBreaker Resilience4J you can configure a `TaskDecorator` on the `Resilience4JCircuitBreakerFactory` to copy such values to the thread that runs the call.
+See https://docs.spring.io/spring-cloud-circuitbreaker/reference/spring-cloud-circuitbreaker-resilience4j/default-configuration.html#propagating-thread-bound-state[Propagating Thread-Bound State] in the Spring Cloud CircuitBreaker documentation.
+
+[source,java]
+----
+@Bean
+public Customizer<Resilience4JCircuitBreakerFactory> contextPropagationCustomizer() {
+	return factory -> factory.configureTaskDecorator(new ContextPropagatingTaskDecorator());
+}
+----
+
 [[spring-clou-feign-circuitbreaker-configurationproperties]]
 === Configuring CircuitBreakers With Configuration Properties
 
