@@ -62,7 +62,8 @@ public class PageableSpringEncoder implements Encoder {
 	/**
 	 * Creates a new PageableSpringEncoder with the given delegate for fallback. If no
 	 * delegate is provided and this encoder cant handle the request, an EncodeException
-	 * is thrown.
+	 * is thrown, unless the object to encode is {@code null}, in which case nothing is
+	 * encoded.
 	 * @param delegate The optional delegate.
 	 */
 	public PageableSpringEncoder(Encoder delegate) {
@@ -104,7 +105,8 @@ public class PageableSpringEncoder implements Encoder {
 			if (delegate != null) {
 				delegate.encode(object, bodyType, template);
 			}
-			else {
+			// a null object is an omitted optional body, so there is nothing to encode
+			else if (object != null) {
 				throw new EncodeException("PageableSpringEncoder does not support the given object " + object.getClass()
 						+ " and no delegate was provided for fallback!");
 			}
