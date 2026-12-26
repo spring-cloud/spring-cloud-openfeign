@@ -20,6 +20,8 @@ import java.util.List;
 
 import feign.RequestTemplate;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -28,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Unit tests for {@link FeignContentGzipEncodingInterceptor}.
  *
  * @author André Teigler
+ * @author Dian Fu
  */
 class FeignContentGzipEncodingInterceptorTests {
 
@@ -69,6 +72,37 @@ class FeignContentGzipEncodingInterceptorTests {
 
 		assertThat(template.headers()).containsKey(HttpEncoding.CONTENT_ENCODING_HEADER);
 		assertThat(template.headers().get(HttpEncoding.CONTENT_ENCODING_HEADER)).isEqualTo(List.of("gzip", "deflate"));
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "application/json, Application/JSON, true", "application/json, 'Application/JSON ', true",
+			"invalid, INVALID, false", "application/json;charset=UTF-8, application/json; charset=UTF-8, true",
+			"application/json;charset=UTF-8, application/json;charset=ISO-8859-1, false",
+			"application/json, application/json;charset=UTF-8, false",
+			"application/json;profile=Abc, application/json;profile=abc, false", "application/json, invalid, false" })
+	void shouldMatchConfiguredMimeTypeAndParameters(String mimeType, String contentType, boolean compress) {
+		final FeignClientEncodingProperties properties = new FeignClientEncodingProperties();
+		properties.setMimeTypes(new String[] { mimeType });
+		final RequestTemplate template = new RequestTemplate();
+		template.header(HttpEncoding.CONTENT_LENGTH, "2049");
+		template.header(HttpEncoding.CONTENT_TYPE, contentType);
+
+		new FeignContentGzipEncodingInterceptor(properties).apply(template);
+
+		assertThat(template.headers().containsKey(HttpEncoding.CONTENT_ENCODING_HEADER)).isEqualTo(compress);
+	}
+
+	@Test
+	void shouldIgnoreInvalidMimeTypeBeforeMatchingConfiguredType() {
+		final FeignClientEncodingProperties properties = new FeignClientEncodingProperties();
+		properties.setMimeTypes(new String[] { "application/json;\u2003=abc", "application/json;charset=UTF-8" });
+		final RequestTemplate template = new RequestTemplate();
+		template.header(HttpEncoding.CONTENT_LENGTH, "2049");
+		template.header(HttpEncoding.CONTENT_TYPE, "application/json; charset=UTF-8");
+
+		new FeignContentGzipEncodingInterceptor(properties).apply(template);
+
+		assertThat(template.headers()).containsKey(HttpEncoding.CONTENT_ENCODING_HEADER);
 	}
 
 	@Test
