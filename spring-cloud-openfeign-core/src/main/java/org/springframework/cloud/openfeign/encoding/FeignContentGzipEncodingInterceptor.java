@@ -21,11 +21,14 @@ import java.util.Map;
 
 import feign.RequestTemplate;
 
+import org.springframework.util.MimeTypeUtils;
+
 /**
  * Enables the HTTP request payload compression by specifying the {@code Content-Encoding}
  * headers.
  *
  * @author Jakub Narloch
+ * @author Dian Fu
  */
 public class FeignContentGzipEncodingInterceptor extends BaseRequestInterceptor {
 
@@ -66,8 +69,8 @@ public class FeignContentGzipEncodingInterceptor extends BaseRequestInterceptor 
 	private boolean requiresCompression(RequestTemplate template) {
 
 		final Map<String, Collection<String>> headers = template.headers();
-		return matchesMimeType(headers.get(HttpEncoding.CONTENT_TYPE))
-				&& contentLengthExceedThreshold(headers.get(HttpEncoding.CONTENT_LENGTH));
+		return contentLengthExceedThreshold(headers.get(HttpEncoding.CONTENT_LENGTH))
+				&& matchesMimeType(headers.get(HttpEncoding.CONTENT_TYPE));
 	}
 
 	/**
@@ -101,18 +104,40 @@ public class FeignContentGzipEncodingInterceptor extends BaseRequestInterceptor 
 			return false;
 		}
 
-		if (getProperties().getMimeTypes() == null || getProperties().getMimeTypes().length == 0) {
+		String[] mimeTypes = getProperties().getMimeTypes();
+		if (mimeTypes == null || mimeTypes.length == 0) {
 			// no specific mime types has been set - matching everything
 			return true;
 		}
 
-		for (String mimeType : getProperties().getMimeTypes()) {
-			if (contentTypes.contains(mimeType)) {
-				return true;
+		for (String contentType : contentTypes) {
+			for (String mimeType : mimeTypes) {
+				if (isEquivalentMimeType(mimeType, contentType)) {
+					return true;
+				}
 			}
 		}
 
 		return false;
+	}
+
+	private boolean isEquivalentMimeType(String mimeType, String contentType) {
+		if (contentType.equals(mimeType)) {
+			return true;
+		}
+		if (mimeType == null || mimeType.contains("=") != contentType.contains("=")) {
+			return false;
+		}
+		if (!mimeType.contains(";") && !contentType.contains(";")
+				&& !mimeType.trim().equalsIgnoreCase(contentType.trim())) {
+			return false;
+		}
+		try {
+			return MimeTypeUtils.parseMimeType(mimeType).equals(MimeTypeUtils.parseMimeType(contentType));
+		}
+		catch (IllegalArgumentException ex) {
+			return false;
+		}
 	}
 
 }
