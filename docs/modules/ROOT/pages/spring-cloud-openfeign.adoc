@@ -849,6 +849,25 @@ Apache HttpClient 5 is enabled by default when present on the classpath, unless 
 To use the Java HTTP client, set `spring.cloud.openfeign.http2client.enabled=true` and disable Apache HttpClient 5 if it is also present.
 The default `HttpURLConnection`-based Feign client cannot send `QUERY` requests.
 
+[[spring-optional-request-body]]
+==== Optional request body
+
+By default, a call that passes `null` as the request body fails with an `IllegalArgumentException`.
+To allow `null`, annotate the parameter with `@RequestBody(required = false)`.
+The request is then sent without a body:
+
+[source,java,indent=0]
+----
+@FeignClient("stores")
+public interface StoreClient {
+
+	@PostMapping("/stores/search")
+	List<Store> search(@RequestBody(required = false) StoreFilter filter);
+}
+----
+
+NOTE: Feign still calls the `Encoder` for a `null` optional body, so a custom `Encoder` must accept a `null` object.
+
 [[feign-querymap-support]]
 === Feign @QueryMap support
 

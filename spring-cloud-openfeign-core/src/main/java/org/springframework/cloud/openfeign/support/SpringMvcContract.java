@@ -69,6 +69,7 @@ import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -79,6 +80,12 @@ import static org.springframework.cloud.openfeign.support.FeignUtils.addTemplate
 import static org.springframework.core.annotation.AnnotatedElementUtils.findMergedAnnotation;
 
 /**
+ * A Feign {@link Contract} that supports Spring MVC annotations.
+ * <p>
+ * A {@code null} request body is rejected, unless the parameter is annotated with
+ * {@link RequestBody @RequestBody(required = false)}, in which case the request is sent
+ * without a body.
+ *
  * @author Spencer Gibb
  * @author Abhijit Sarkar
  * @author Halvdan Hoem Grelland
@@ -94,6 +101,7 @@ import static org.springframework.core.annotation.AnnotatedElementUtils.findMerg
  * @author Olof Segergren
  * @author Hyundoo Park
  * @author Rene Choi
+ * @author rcolman6
  */
 public class SpringMvcContract extends Contract.BaseContract implements ResourceLoaderAware {
 
@@ -371,7 +379,17 @@ public class SpringMvcContract extends Contract.BaseContract implements Resource
 				}
 			}
 		}
+
+		// Feign treats a parameter as the body only if it has no HTTP annotation
+		if (!isHttpAnnotation && isOptionalRequestBody(annotations)) {
+			data.setBodyRequired(false);
+		}
 		return isHttpAnnotation;
+	}
+
+	private boolean isOptionalRequestBody(Annotation[] annotations) {
+		return Arrays.stream(annotations)
+			.anyMatch(annotation -> annotation instanceof RequestBody requestBody && !requestBody.required());
 	}
 
 	private boolean queryMapParamPresent(MethodMetadata data) {

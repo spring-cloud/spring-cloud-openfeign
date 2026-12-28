@@ -46,6 +46,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -96,6 +97,12 @@ class FeignHttpClientTests {
 	}
 
 	@Test
+	void testOptionalBody() {
+		assertThat(testClient.optionalHello(null)).isEqualTo(new Hello("no body"));
+		assertThat(testClient.optionalHello(new Hello("foo"))).isEqualTo(new Hello("foo"));
+	}
+
+	@Test
 	void testFeignClientType() {
 		assertThat(feignClient).isInstanceOf(FeignBlockingLoadBalancerClient.class);
 		FeignBlockingLoadBalancerClient client = (FeignBlockingLoadBalancerClient) feignClient;
@@ -126,6 +133,9 @@ class FeignHttpClientTests {
 
 		@RequestMapping(value = "/helloq", method = RequestMethod.QUERY)
 		Hello queryHello(@RequestBody Hello hello);
+
+		@PostMapping(value = "/helloo", consumes = MediaType.APPLICATION_JSON_VALUE)
+		Hello optionalHello(@RequestBody(required = false) Hello hello);
 
 	}
 
@@ -170,6 +180,11 @@ class FeignHttpClientTests {
 		@RequestMapping(value = "/helloq", method = RequestMethod.QUERY)
 		public Hello queryHello(@RequestBody Hello hello) {
 			return hello;
+		}
+
+		@PostMapping("/helloo")
+		public Hello optionalHello(@RequestBody(required = false) Hello hello) {
+			return hello != null ? hello : new Hello("no body");
 		}
 
 		@Override

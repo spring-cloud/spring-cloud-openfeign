@@ -44,10 +44,13 @@ import feign.MethodMetadata;
 import feign.Param;
 import feign.Request;
 import feign.Response;
+import feign.codec.Encoder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.boot.http.converter.autoconfigure.ClientHttpMessageConvertersCustomizer;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.util.TestPropertyValues;
@@ -58,7 +61,9 @@ import org.springframework.cloud.openfeign.SpringQueryMap;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.convert.ConversionService;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.format.annotation.NumberFormat;
 import org.springframework.format.number.NumberStyleFormatter;
@@ -107,6 +112,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * @author Hyundoo Park
  * @author Rene Choi
  * @author Kumar Prabhash Anand
+ * @author rcolman6
  **/
 
 @ExtendWith(OutputCaptureExtension.class)
@@ -1036,6 +1042,74 @@ class SpringMvcContractTests {
 		assertThat(data.get(1).bodyIndex()).isEqualTo(0);
 	}
 
+	@Test
+	void shouldSendNoBodyWhenOptionalRequestBodyIsNull() {
+		Request request = captureOptionalBodyRequest(api -> api.optionalBody(null));
+
+		assertThat(request.httpMethod()).isEqualTo(Request.HttpMethod.POST);
+		assertThat(request.url()).isEqualTo("http://localhost/optional");
+		assertThat(request.body()).isNull();
+	}
+
+	@Test
+	void shouldSendOptionalRequestBodyWhenPresent() {
+		Request request = captureOptionalBodyRequest(api -> api.optionalBody("test"));
+
+		assertThat(request.body()).asString().isEqualTo("test");
+	}
+
+	@Test
+	void shouldSendQueryParamsWithoutBodyWhenOptionalRequestBodyIsNull() {
+		Request request = captureOptionalBodyRequest(
+				api -> api.optionalBodyWithPageable(PageRequest.of(1, 10), null, "foo"));
+
+		assertThat(request.url()).startsWith("http://localhost/optional/foo?").contains("page=1", "size=10");
+		assertThat(request.body()).isNull();
+	}
+
+	@Test
+	void shouldSendNoBodyWhenOptionalSortBodyIsNullAndPageableEncoderHasNoDelegate() {
+		Request request = captureOptionalBodyRequest(new PageableSpringEncoder(null),
+				api -> api.optionalSortBody(null));
+
+		assertThat(request.url()).isEqualTo("http://localhost/optional/sort");
+		assertThat(request.body()).isNull();
+	}
+
+	@Test
+	void shouldRejectNullRequiredRequestBody() {
+		assertThatIllegalArgumentException().isThrownBy(() -> captureOptionalBodyRequest(api -> api.requiredBody(null)))
+			.withMessage("Body parameter 0 was null");
+		assertThatIllegalArgumentException()
+			.isThrownBy(() -> captureOptionalBodyRequest(api -> api.unannotatedBody(null)))
+			.withMessage("Body parameter 0 was null");
+	}
+
+	private Request captureOptionalBodyRequest(Consumer<TestTemplate_OptionalBody> call) {
+		StaticListableBeanFactory beanFactory = new StaticListableBeanFactory();
+		beanFactory.addBean("converters",
+				new FeignHttpMessageConverters(
+						new StaticListableBeanFactory().getBeanProvider(ClientHttpMessageConvertersCustomizer.class),
+						new StaticListableBeanFactory().getBeanProvider(HttpMessageConverterCustomizer.class)));
+		return captureOptionalBodyRequest(new PageableSpringEncoder(
+				new SpringEncoder(beanFactory.getBeanProvider(FeignHttpMessageConverters.class))), call);
+	}
+
+	private Request captureOptionalBodyRequest(Encoder encoder, Consumer<TestTemplate_OptionalBody> call) {
+		AtomicReference<Request> captured = new AtomicReference<>();
+		Client client = (request, options) -> {
+			captured.set(request);
+			return Response.builder().status(200).request(request).body(new byte[0]).build();
+		};
+		call.accept(Feign.builder()
+			.contract(contract)
+			.encoder(encoder)
+			.queryMapEncoder(new PageableSpringQueryMapEncoder())
+			.client(client)
+			.target(TestTemplate_OptionalBody.class, "http://localhost"));
+		return captured.get();
+	}
+
 	private ConversionService getConversionService() {
 		FormattingConversionServiceFactoryBean conversionServiceFactoryBean = new FormattingConversionServiceFactoryBean();
 		conversionServiceFactoryBean.afterPropertiesSet();
@@ -1385,6 +1459,26 @@ class SpringMvcContractTests {
 
 		@PostMapping
 		Page<String> getPage(@RequestBody String body, Pageable pageable);
+
+	}
+
+	interface TestTemplate_OptionalBody {
+
+		@PostMapping("/optional")
+		void optionalBody(@RequestBody(required = false) String body);
+
+		@PostMapping("/optional/{id}")
+		void optionalBodyWithPageable(Pageable pageable, @RequestBody(required = false) String body,
+				@PathVariable("id") String id);
+
+		@PostMapping("/optional/sort")
+		void optionalSortBody(@RequestBody(required = false) Sort sort);
+
+		@PostMapping("/required")
+		void requiredBody(@RequestBody String body);
+
+		@PostMapping("/unannotated")
+		void unannotatedBody(String body);
 
 	}
 
