@@ -41,6 +41,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpOutputMessage;
@@ -201,6 +202,36 @@ class SpringEncoderTests {
 		String body = "test";
 		encoder.encode(body, String.class, request);
 		assertThat(new String(request.body())).as("Body content cannot be decoded").contains(body);
+	}
+
+	@Test
+	void testFormUrlEncodedWithCharset() {
+		Encoder encoder = context.getInstance("formUrlEncoded", Encoder.class);
+		assertThat(encoder).isNotNull();
+		RequestTemplate request = new RequestTemplate();
+		request.header(CONTENT_TYPE, APPLICATION_FORM_URLENCODED_VALUE + ";charset=ISO-8859-1");
+		MyType body = new MyType();
+		body.setValue("\u00e9 &");
+
+		encoder.encode(body, MyType.class, request);
+
+		assertThat(new String(request.body())).isEqualTo("value=%E9+%26");
+		assertThat(request.headers().get(CONTENT_TYPE)).singleElement()
+			.extracting(MediaType::parseMediaType)
+			.isEqualTo(new MediaType(MediaType.APPLICATION_FORM_URLENCODED, StandardCharsets.ISO_8859_1));
+	}
+
+	@Test
+	void testFormUrlEncodedResourceWithCharset() {
+		Encoder encoder = context.getInstance("formUrlEncoded", Encoder.class);
+		assertThat(encoder).isNotNull();
+		RequestTemplate request = new RequestTemplate();
+		request.header(CONTENT_TYPE, APPLICATION_FORM_URLENCODED_VALUE + ";charset=ISO-8859-1");
+
+		// the form encoder would send an empty body
+		encoder.encode(new ByteArrayResource("value=%E9+%26".getBytes()), Resource.class, request);
+
+		assertThat(new String(request.body())).isEqualTo("value=%E9+%26");
 	}
 
 	@Test

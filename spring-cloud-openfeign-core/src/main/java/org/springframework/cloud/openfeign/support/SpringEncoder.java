@@ -160,6 +160,13 @@ public class SpringEncoder implements Encoder {
 				return;
 			}
 		}
+		// A form content type with parameters, such as a charset. Checked after the
+		// converters, since they already write bodies that the form encoder cannot, such
+		// as a Resource.
+		if (APPLICATION_FORM_URLENCODED.equalsTypeAndSubtype(requestContentType)) {
+			springFormEncoder.encode(requestBody, bodyType, request);
+			return;
+		}
 		String message = "Could not write request: no suitable HttpMessageConverter " + "found for request type ["
 				+ requestBody.getClass().getName() + "]";
 		if (requestContentType != null) {
